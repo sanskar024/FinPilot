@@ -1,6 +1,16 @@
 [theme]
 base = "light"
-primaryColor = "#4f46e5"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f3f4f6"
-textColor = "#111827"
+primaryColor = "#256a58"
+backgroundColor = "#f4f7f2"
+secondaryBackgroundColor = "#ebf1ea"
+textColor = "#142d27"
+borderColor = "#dbe7e0"
+font = "sans serif"
+chartCategoricalColors = ["#256a58", "#ac622d", "#4d70a2", "#795f9f"]
+
+[theme.sidebar]
+backgroundColor = "#102d23"
+secondaryBackgroundColor = "#214538"
+textColor = "#edf7ed"
+borderColor = "#416354"
+primaryColor = "#d8f78e"

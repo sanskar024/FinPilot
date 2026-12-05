@@ -16,6 +16,8 @@ typed into a text box.
 """
 
 import os
+from html import escape
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -26,19 +28,16 @@ DEMO_EMAIL = os.getenv("DEMO_EMAIL", "")
 DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "")
 DEMO_ORG_ID = int(os.getenv("DEMO_ORG_ID", "1"))
 
-st.set_page_config(page_title="FinPilot", page_icon="💰", layout="wide")
+st.set_page_config(page_title="FinPilot", layout="wide")
 
-# Tab labels stay readable regardless of the viewer's light/dark theme.
-# Applied app-wide (login page AND dashboard tabs).
-st.markdown(
-    """
-    <style>
-    button[data-baseweb="tab"] p { color: #111827 !important; font-weight: 600; }
-    button[data-baseweb="tab"][aria-selected="true"] p { color: #4f46e5 !important; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+st.html(Path(__file__).with_name("workspace.css"))
+
+
+def page_heading(title: str, description: str) -> None:
+    st.html(
+        f'<header class="fp-heading"><h1>{escape(title)}</h1>'
+        f'<p>{escape(description)}</p></header>'
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -50,7 +49,7 @@ def auth_headers():
 
 
 def _clear_session():
-    for key in ("token", "user", "chat_history"):
+    for key in ("token", "user", "chat_history", "workspace_page", "scenario_result"):
         st.session_state.pop(key, None)
 
 
@@ -158,49 +157,61 @@ def _signup(email: str, password: str) -> None:
 
 
 if "token" not in st.session_state:
-    st.title("💰 FinPilot — AI Financial Copilot")
+    with st.container(key="fp_login"):
+        intro, access = st.columns([1.15, 1], gap="medium", vertical_alignment="center")
+        with intro:
+            st.html("""
+                <div class="fp-login-intro">
+                  <div class="fp-brand"><span class="fp-mark">F</span> FinPilot</div>
+                  <h1>Make the next cash decision with confidence.</h1>
+                  <p>See where cash is going, ask about your numbers, and model the decisions that could change your runway.</p>
+                  <ul><li>Cash flow and risk monitoring</li><li>CFO chat grounded in your transactions</li><li>Hiring and payment-delay scenarios</li></ul>
+                </div>
+            """)
+        with access, st.container(key="fp_access", border=True):
+            st.subheader("Access your workspace")
+            if st.session_state.get("logout_message"):
+                st.warning(st.session_state.pop("logout_message"))
+            if DEMO_EMAIL and DEMO_PASSWORD:
+                if st.button("Try the demo", type="primary", width="stretch"):
+                    with st.spinner("Opening the demo workspace…"):
+                        _login(DEMO_EMAIL, DEMO_PASSWORD)
+                st.caption("Explore with sample transactions.")
+                st.divider()
 
-    if st.session_state.get("logout_message"):
-        st.warning(st.session_state.pop("logout_message"))
+            tab_login, tab_signup = st.tabs(["Log in", "Sign up"])
+            with tab_login, st.form("login_form", border=False):
+                email = st.text_input("Email")
+                password = st.text_input("Password", type="password")
+                if st.form_submit_button("Log in", width="stretch"):
+                    _login(email, password)
 
-    if DEMO_EMAIL and DEMO_PASSWORD:
-        if st.button("🚀 Try the demo (one click)", type="primary", use_container_width=True):
-            with st.spinner("Logging in…"):
-                _login(DEMO_EMAIL, DEMO_PASSWORD)
-        st.caption("Or use your own account:")
+            with tab_signup:
+                with st.form("signup_form", border=False):
+                    s_email = st.text_input("Email", key="s_email")
+                    s_password = st.text_input("Password (min 8 chars)", type="password", key="s_pw")
+                    if st.form_submit_button("Create account", width="stretch"):
+                        _signup(s_email, s_password)
+                st.caption("New accounts join the shared demo organization.")
 
-    tab_login, tab_signup = st.tabs(["Log in", "Sign up"])
-
-    with tab_login:
-        with st.form("login_form"):
-            email = st.text_input("Email")
-            password = st.text_input("Password", type="password")
-            if st.form_submit_button("Log in"):
-                _login(email, password)
-
-    with tab_signup:
-        with st.form("signup_form"):
-            s_email = st.text_input("Email", key="s_email")
-            s_password = st.text_input("Password (min 8 chars)", type="password", key="s_pw")
-            if st.form_submit_button("Create account"):
-                _signup(s_email, s_password)
-        st.caption("New accounts join the shared demo organization.")
-
-    st.stop()  # nothing past this point runs until logged in
+    st.stop()
 
 
-# ---------------------------------------------------------------------------
-# Logged in — everything below runs with a valid JWT in session
-# ---------------------------------------------------------------------------
 user = st.session_state["user"]
 
-st.sidebar.success(f"Logged in as {user['email']}")
-st.sidebar.caption(f"Organization ID: {user['organizationId']} · Role: {user['role']}")
-if st.sidebar.button("Log out"):
-    _clear_session()
-    st.rerun()
+with st.sidebar:
+    st.html('<div class="fp-brand"><span class="fp-mark">F</span> FinPilot</div>')
+    page = st.radio(
+        "Workspace",
+        ["Overview", "CFO Chat", "Scenario planner", "Import data"],
+        key="workspace_page",
+    )
+    st.divider()
+    with st.container(key="fp_account"):
+        st.caption(f"Organization {user['organizationId']} · {user['role']}")
+        st.html(f'<p class="fp-account-email">{escape(user["email"])}</p>')
+        st.button("Log out", on_click=_clear_session, width="stretch")
 
-st.title("💰 FinPilot — AI Financial Copilot")
 
 VALID_TYPES = {"inflow", "outflow"}
 REQUIRED_COLUMNS = {"date", "amount", "type", "category"}
@@ -248,132 +259,275 @@ def validate_import_df(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     return df[valid_mask], errors
 
 
-tab_dashboard, tab_chat, tab_import = st.tabs(["📊 Dashboard", "💬 Ask the CFO", "📥 Import Data"])
+if page == "Overview":
+    cashflow, cash_error = get("/api/cfo/cashflow")
+    runway, runway_error = get("/api/cfo/runway")
+    period = (
+        f"Reporting period · {cashflow['period_start']} to {cashflow['period_end']}"
+        if cashflow and cashflow.get("period_start") and cashflow.get("period_end")
+        else "Cash flow, runway, and unusual activity across your organization."
+    )
+    page_heading("Financial overview", period)
 
-# ---------------------------------------------------------------------------
-# Dashboard tab — every call below sends NO org_id at all. The Node API
-# derives it entirely from the JWT in auth_headers(). There is nothing
-# for this UI to get wrong here even if it tried.
-# ---------------------------------------------------------------------------
-with tab_dashboard:
-    col1, col2 = st.columns(2)
+    with st.container(key="fp_kpis"):
+        inflows, outflows, net, runway_card = st.columns(4, gap="small")
+        for column, label, field in (
+            (inflows, "Cash in", "inflows"),
+            (outflows, "Cash out", "outflows"),
+            (net, "Net cash flow", "net_cashflow"),
+        ):
+            column.metric(label, f"{cashflow[field]:,.0f}" if cashflow else "—")
+        runway_months = runway.get("runway_months") if runway else None
+        runway_card.metric(
+            "Runway",
+            f"{runway_months:g} months" if runway_months is not None else ("No limit shown" if runway else "—"),
+        )
+    if cash_error:
+        st.error(f"Could not load cash flow: {cash_error}")
 
-    with col1:
-        st.subheader("Cash Flow (current period)")
-        cashflow, err = get("/api/cfo/cashflow")
-        if err:
-            st.error(f"Could not load cashflow: {err}")
-        elif cashflow:
-            m1, m2, m3 = st.columns(3)
-            m1.metric("Inflows", f"{cashflow['inflows']:,.0f}")
-            m2.metric("Outflows", f"{cashflow['outflows']:,.0f}")
-            m3.metric("Net Cashflow", f"{cashflow['net_cashflow']:,.0f}")
-
-            if cashflow["outflow_by_category"]:
-                cat_df = pd.DataFrame(
-                    list(cashflow["outflow_by_category"].items()), columns=["Category", "Amount"]
-                ).sort_values("Amount", ascending=False)
-                st.bar_chart(cat_df.set_index("Category"))
-
-            st.caption(cashflow["explanation"])
-
-    with col2:
-        st.subheader("Runway")
-        runway, err = get("/api/cfo/runway")
-        if err:
-            st.error(f"Could not load runway: {err}")
-        elif runway:
-            status_emoji = {"critical": "🔴", "warning": "🟡", "healthy": "🟢", "cashflow_positive": "🟢"}
-            st.metric(
-                "Months of Runway",
-                runway["runway_months"] if runway["runway_months"] is not None else "∞",
-                delta=status_emoji.get(runway["runway_status"], ""),
-            )
-            st.caption(runway["explanation"])
-
-    st.divider()
-
-    st.subheader("Forecast — next few weeks")
-    forecast, err = get("/api/cfo/forecast")
-    if err:
-        st.error(f"Could not load forecast: {err}")
-    elif forecast:
-        forecast_df = pd.DataFrame(forecast["forecast"])
-        if not forecast_df.empty:
-            forecast_df["week_start"] = pd.to_datetime(forecast_df["week_start"])
-            st.line_chart(forecast_df.set_index("week_start")["predicted_net_cashflow"])
-        st.caption(forecast["explanation"])
-
-        backtest = forecast.get("backtest", {})
-        if backtest.get("comparison"):
-            st.markdown("**Forecast backtest — predicted vs. actual (held-out weeks)**")
-            bt_df = pd.DataFrame(backtest["comparison"])
-            bt_df["week_start"] = pd.to_datetime(bt_df["week_start"])
-            st.line_chart(bt_df.set_index("week_start")[["actual_net_cashflow", "predicted_net_cashflow"]])
-            st.caption(f"Mean absolute error: {backtest['mean_absolute_error']:,.2f}")
-
-    st.divider()
-
-    st.subheader("Risk / Anomalies")
-    risk, err = get("/api/cfo/risk")
-    if err:
-        st.error(f"Could not load risk data: {err}")
-    elif risk:
-        st.caption(risk["explanation"])
-        if risk["outflow_spikes"]:
-            st.markdown("**Unusual outflows**")
-            st.dataframe(pd.DataFrame(risk["outflow_spikes"])[["date", "category", "amount", "reason"]])
-        if risk["inflow_gaps"]:
-            st.markdown("**Inflow gaps**")
-            st.dataframe(pd.DataFrame(risk["inflow_gaps"])[["month", "actual_inflow", "trailing_average_inflow", "reason"]])
-
-# ---------------------------------------------------------------------------
-# Chat tab
-# ---------------------------------------------------------------------------
-with tab_chat:
-    st.subheader("Ask the CFO Agent")
-
-    if "chat_history" not in st.session_state:
-        st.session_state.chat_history = []
-
-    for msg in st.session_state.chat_history:
-        with st.chat_message(msg["role"]):
-            st.write(msg["content"])
-            if msg["role"] == "assistant" and msg.get("agents_used"):
-                st.caption(f"Agents used: {', '.join(msg['agents_used'])} — {msg.get('reasoning', '')}")
-
-    question = st.chat_input("Ask about cash flow, runway, forecasts, or risk...")
-    if question:
-        st.session_state.chat_history.append({"role": "user", "content": question})
-        with st.chat_message("user"):
-            st.write(question)
-
-        with st.chat_message("assistant"):
-            with st.spinner("Thinking..."):
-                # Note: no org_id sent here at all — the question alone.
-                # Node attaches the authenticated org_id server-side.
-                result, err = post("/api/cfo/ask", {"question": question})
-            if err:
-                st.error(f"Could not reach the CFO agent: {err}")
-            else:
-                st.write(result["answer"])
-                st.caption(f"Agents used: {', '.join(result['agents_used']) or 'none'} — {result['reasoning']}")
-                st.session_state.chat_history.append(
-                    {
-                        "role": "assistant",
-                        "content": result["answer"],
-                        "agents_used": result["agents_used"],
-                        "reasoning": result["reasoning"],
-                    }
+    forecast_column, spending_column = st.columns([1.35, 1], gap="medium")
+    with forecast_column, st.container(key="fp_forecast", border=True):
+        st.subheader("Cash flow outlook")
+        forecast, forecast_error = get("/api/cfo/forecast")
+        if forecast_error:
+            st.error(f"Could not load forecast: {forecast_error}")
+        elif forecast:
+            forecast_df = pd.DataFrame(forecast["forecast"])
+            if not forecast_df.empty:
+                forecast_df["week_start"] = pd.to_datetime(forecast_df["week_start"])
+                st.line_chart(
+                    forecast_df, x="week_start", y="predicted_net_cashflow",
+                    x_label="Week starting", y_label="Projected net cash flow", color="#256a58", height=260,
                 )
+            st.caption(forecast["explanation"])
+            backtest = forecast.get("backtest", {})
+            if backtest.get("comparison"):
+                with st.expander("Check forecast accuracy"):
+                    bt_df = pd.DataFrame(backtest["comparison"]).rename(columns={
+                        "actual_net_cashflow": "Actual", "predicted_net_cashflow": "Predicted",
+                    })
+                    bt_df["week_start"] = pd.to_datetime(bt_df["week_start"])
+                    st.line_chart(bt_df, x="week_start", y=["Actual", "Predicted"], x_label="Week starting")
+                    mae = backtest.get("mean_absolute_error")
+                    if mae is not None:
+                        st.caption(f"Mean absolute error · {mae:,.2f}")
+
+    with spending_column, st.container(key="fp_spend", border=True):
+        st.subheader("Spending breakdown")
+        categories = cashflow.get("outflow_by_category", {}) if cashflow else {}
+        if categories:
+            cat_df = pd.DataFrame(categories.items(), columns=["Category", "Amount"]).sort_values(
+                "Amount", ascending=False,
+            )
+            st.bar_chart(
+                cat_df, x="Category", y="Amount", x_label="", y_label="Spend",
+                color="#256a58", horizontal=True, sort=False, height=260,
+            )
+        else:
+            st.caption("No spending breakdown available for this period.")
+        if cashflow:
+            with st.expander("Cash flow details"):
+                st.write(cashflow["explanation"])
+
+    risk_column, runway_column = st.columns([1.35, 1], gap="medium")
+    with risk_column, st.container(key="fp_risk", border=True):
+        st.subheader("Unusual activity")
+        risk, risk_error = get("/api/cfo/risk")
+        if risk_error:
+            st.error(f"Could not load risk data: {risk_error}")
+        elif risk:
+            st.write(risk["explanation"])
+            for label, key, fields in (
+                ("Unusual outflows", "outflow_spikes", ["date", "category", "amount", "reason"]),
+                ("Inflow gaps", "inflow_gaps", ["month", "actual_inflow", "trailing_average_inflow", "reason"]),
+            ):
+                if risk[key]:
+                    with st.expander(label):
+                        st.dataframe(pd.DataFrame(risk[key])[fields], hide_index=True)
+
+    with runway_column, st.container(key="fp_runway", border=True):
+        st.subheader("Runway details")
+        if runway_error:
+            st.error(f"Could not load runway: {runway_error}")
+        elif runway:
+            st.write(runway["explanation"])
+            st.button(
+                "Model a scenario",
+                on_click=st.session_state.update,
+                kwargs={"workspace_page": "Scenario planner"},
+            )
+
+
+if page == "CFO Chat":
+    page_heading("CFO Chat", "Ask a question about your organization’s financial activity.")
+    history = st.session_state.setdefault("chat_history", [])
+    conversation, prompts_column = st.columns([2.65, 1], gap="medium")
+    with prompts_column, st.container(key="fp_prompts", border=True):
+        st.subheader("Suggested questions")
+        prompts = (
+            "How is cash flow this month?",
+            "How many months of runway do we have?",
+            "What does the next few weeks’ forecast look like?",
+            "Are there any unusual transactions I should review?",
+        )
+        selected_prompt = None
+        for index, prompt in enumerate(prompts):
+            if st.button(prompt, key=f"fp_prompt_{index}", width="stretch"):
+                selected_prompt = prompt
+        if history:
+            st.divider()
+            st.button("New chat", on_click=history.clear, width="stretch")
+
+    with conversation, st.container(key="fp_conversation", border=True):
+        if not history:
+            st.html("""
+                <div class="fp-chat-empty">
+                  <span class="fp-mark">F</span>
+                  <h2>What’s on your mind?</h2>
+                  <p>Ask about cash flow, runway, forecasts, or unusual transactions.</p>
+                </div>
+            """)
+        for message in history:
+            avatar = ":material/insights:" if message["role"] == "assistant" else ":material/person:"
+            with st.chat_message(message["role"], avatar=avatar):
+                if message["role"] == "user":
+                    st.html(f'<p class="fp-message-text">{escape(message["content"])}</p>')
+                elif message.get("error"):
+                    st.error(message["content"])
+                else:
+                    st.markdown(message["content"])
+                    agents = message.get("agents_used") or []
+                    if agents or message.get("reasoning"):
+                        with st.expander("How this answer was produced"):
+                            if agents:
+                                st.caption("Agents used · " + ", ".join(agents))
+                            if message.get("reasoning"):
+                                st.caption(message["reasoning"])
+                            if agents and message.get("is_fallback"):
+                                st.caption("Direct summary from the finance agents")
+        question = st.chat_input("Ask about your finances", key="cfo_question") or selected_prompt
+        if question and (question := question.strip()):
+            history.append({"role": "user", "content": question})
+            with st.chat_message("user", avatar=":material/person:"):
+                st.html(f'<p class="fp-message-text">{escape(question)}</p>')
+            with st.chat_message("assistant", avatar=":material/insights:"):
+                with st.spinner("Reviewing your financial data…"):
+                    result, err = post("/api/cfo/ask", {"question": question})
+            if err:
+                history.append({
+                    "role": "assistant",
+                    "content": f"Could not reach the CFO agent. Please try again. {err}",
+                    "error": True,
+                })
+            else:
+                history.append({
+                    "role": "assistant",
+                    "content": result["answer"],
+                    "agents_used": result["agents_used"],
+                    "reasoning": result["reasoning"],
+                    "is_fallback": result.get("is_fallback", False),
+                })
+            st.rerun()
+
+
+if page == "Scenario planner":
+    page_heading("Cash runway planner", "See how a new hire and a late customer payment could affect your cash buffer.")
+    baseline, err = get("/api/cfo/scenario/baseline")
+    if err:
+        st.error(f"Could not load the baseline: {err}")
+    else:
+        st.subheader("Scenario assumptions")
+        st.caption(
+            f"Baseline defaults use recorded cash through {baseline['as_of']} and net cash "
+            f"movement from {baseline['period_start']} through {baseline['as_of']}. "
+            "Enter all amounts in the same currency as your transactions."
+        )
+        if not baseline["transaction_count"]:
+            st.info("There are no recent transactions. Enter your own cash assumptions to run a scenario.")
+
+        with st.form("scenario_assumptions", border=True):
+            current, change = st.columns(2)
+            with current:
+                opening_cash = st.number_input("Starting cash", value=float(baseline["opening_cash"]), step=100.0, format="%.2f")
+                monthly_net = st.number_input(
+                    "Regular net cash flow per 30 days",
+                    value=float(baseline["monthly_net"]),
+                    step=100.0,
+                    format="%.2f",
+                    help="Enter a negative amount for net outflow. Exclude the one-time payment below.",
+                )
+                cash_floor = st.number_input("Minimum cash buffer", value=0.0, step=100.0, format="%.2f")
+                horizon = st.number_input("Projection length in days", min_value=1, max_value=365, value=90)
+            with change:
+                hire_cost = st.number_input("Monthly cost of new hire", min_value=0.0, value=8000.0, step=100.0, format="%.2f")
+                payment_amount = st.number_input(
+                    "Expected one-time customer payment", min_value=0.0, value=25000.0, step=100.0, format="%.2f",
+                    help="Illustrative amount. Replace it with the invoice you want to model.",
+                )
+                due_in = st.number_input("Payment due in days", min_value=1, max_value=365, value=15)
+                delay = st.number_input("Days payment is late", min_value=0, max_value=365, value=30)
+            submitted = st.form_submit_button("Compare scenarios", type="primary")
+
+        if submitted:
+            st.session_state.pop("scenario_result", None)
+            with st.spinner("Projecting daily cash balances…"):
+                result, err = post("/api/cfo/scenario", {
+                    "opening_cash": opening_cash,
+                    "monthly_net": monthly_net,
+                    "monthly_hire_cost": hire_cost,
+                    "payment_amount": payment_amount,
+                    "due_in_days": due_in,
+                    "delay_days": delay,
+                    "cash_floor": cash_floor,
+                    "horizon_days": horizon,
+                })
+            if err:
+                st.error(f"Could not calculate the scenario: {err}")
+            else:
+                st.session_state.scenario_result = result
+
+        result = st.session_state.get("scenario_result")
+        if result:
+            st.subheader("Baseline vs. scenario")
+            ending = result["projection"][-1]
+            baseline_card, scenario_card, floor_card = st.columns(3)
+            baseline_card.metric("Baseline ending cash", f"{ending['baseline']:,.2f}")
+            scenario_card.metric(
+                "Scenario ending cash", f"{ending['scenario']:,.2f}",
+                delta=f"{ending['scenario'] - ending['baseline']:+,.2f} vs. baseline",
+            )
+            floor_card.metric("Scenario first below buffer", result["first_below_floor"]["scenario"] or "No breach")
+            projection = pd.DataFrame(result["projection"]).rename(columns={"baseline": "Baseline", "scenario": "Scenario"})
+            projection["date"] = pd.to_datetime(projection["date"])
+            projection["Minimum buffer"] = result["cash_floor"]
+            st.line_chart(
+                projection, x="date", y=["Baseline", "Scenario", "Minimum buffer"],
+                x_label="Date", y_label="Cash balance", color=["#18745e", "#ac602b", "#4975a4"],
+            )
+            st.write(result["summary"])
+            if result["cfo_explanation"]:
+                with st.expander("CFO interpretation", expanded=True):
+                    st.write(result["cfo_explanation"])
+            with st.expander("Calculation and daily balances"):
+                st.caption(
+                    "Daily balances start with opening cash and add one-thirtieth of regular net cash flow "
+                    "each day. The scenario also deducts one-thirtieth of the monthly hire cost each day, "
+                    "starting tomorrow. Each path adds the expected payment once on its scheduled date."
+                )
+                st.caption(
+                    f"Baseline payment date {result['baseline_payment_date']} · "
+                    f"Scenario payment date {result['scenario_payment_date']}"
+                )
+                st.dataframe(projection, hide_index=True)
+
 
 # ---------------------------------------------------------------------------
 # Import Data tab — imports always land in the logged-in user's own
 # organization. There is no org selector here; organization creation is an
 # admin-only, separate action (see SETUP.md for the bootstrap script).
 # ---------------------------------------------------------------------------
-with tab_import:
-    st.subheader("Import your own transaction data")
+if page == "Import data":
+    page_heading("Import transactions", "Upload a CSV and review valid rows before adding them to your organization.")
     st.caption(
         f"Upload a CSV to add transactions to your organization (ID {user['organizationId']}). "
         "Required columns: date, amount, type (inflow/outflow), category. Description is optional."

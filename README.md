@@ -39,7 +39,7 @@ Streamlit  →  Node.js/Express  →  FastAPI + LangGraph (5 agents)  →  Postg
 | API layer | Node.js + Express |
 | Agent orchestration | Python + FastAPI + LangGraph |
 | Database | PostgreSQL + SQLAlchemy |
-| LLM (optional) | Pluggable — works with Anthropic or Gemini; falls back to a template-based answer if no key is set |
+| LLM (optional) | Gemini with implicit context caching and a template-based fallback |
 
 ---
 
@@ -122,10 +122,12 @@ cd finpilot
 docker-compose up --build
 ```
 
+Docker publishes PostgreSQL on localhost port 5433. Set FINPILOT_POSTGRES_PORT to use a different host port and update the connection string below to match.
+
 Then seed the database (first run only):
 ```bash
 python data/generate_seed_data.py
-DATABASE_URL=<your-connection-string> python database/load_seed.py
+DATABASE_URL=postgresql://finpilot_user:finpilot_pass@localhost:5433/finpilot python database/load_seed.py
 ```
 
 Then bootstrap your first organization + admin user (also first run only):
@@ -147,7 +149,9 @@ See [`SETUP.md`](./SETUP.md) for step-by-step instructions to run each service (
 Copy `.env.example` → `.env` in both `agent-service/` and `node-api/`, and fill in:
 - `DATABASE_URL` — your PostgreSQL connection string
 - `JWT_SECRET` — a strong random string (e.g. `openssl rand -hex 32`) used to sign login tokens; **required**, the app won't start without it
-- `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` *(optional)* — enables LLM-powered chat synthesis; without it, the CFO Chat Agent still works, using a template-based summary of the agents' own findings
+- `GEMINI_API_KEY` *(optional)* — enables LLM-powered chat synthesis; without it, the CFO Chat Agent still works, using a template-based summary of the agents' own findings
+
+Gemini can reuse the exact prefix of repeated prompts when it meets the model's minimum token length. FinPilot puts deterministic agent data before the question and logs cached and total prompt token counts. Agent data is recomputed on every question. [Gemini context caching](https://ai.google.dev/gemini-api/docs/caching)
 
 ---
 
@@ -197,3 +201,15 @@ finpilot/
 ## Author
 
 Built by [Eshu](https://linkedin.com/in/sanskar024) as a hands-on deep dive into multi-agent AI system design — every agent, guardrail, and integration in this repo was built and verified working end-to-end, not scaffolded and left unfinished.
+
+
+## Cash runway planner
+
+Open **Scenario planner** from the dashboard to compare baseline cash against an illustrative
+8,000-per-month hire and a customer payment delayed by 30 days. The starting cash and recent net
+cash flow are prefilled from the signed-in organization's transactions. Edit the payment amount
+and due date to match an expected invoice, and keep that one-time receipt out of regular net cash flow.
+
+The planner projects daily cash balances, shows the first day each path falls below the chosen
+buffer, and exposes the daily figures and calculation. When Gemini is enabled, it also explains
+the calculated results. The projections and their summary are available without Gemini.

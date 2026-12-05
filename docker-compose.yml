@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: finpilot_pass
       POSTGRES_DB: finpilot
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${FINPILOT_POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
@@ -16,17 +16,34 @@ services:
       timeout: 5s
       retries: 5
 
+  demo-setup:
+    image: postgres:16
+    environment:
+      PGHOST: postgres
+      PGUSER: finpilot_user
+      PGPASSWORD: finpilot_pass
+      PGDATABASE: finpilot
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-FinPilot-local-demo-2026}
+    volumes:
+      - ./database/schema.sql:/demo/schema.sql:ro
+      - ./database/demo_setup.sql:/demo/demo_setup.sql:ro
+      - ./data/seed_transactions.csv:/demo/seed_transactions.csv:ro
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/demo/schema.sql", "-f", "/demo/demo_setup.sql"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   agent-service:
     build: ./agent-service
     environment:
       DATABASE_URL: postgresql://finpilot_user:finpilot_pass@postgres:5432/finpilot
       ALLOWED_ORIGINS: http://node-api:4000
-      # Optional: set ANTHROPIC_API_KEY to enable LLM-powered chat answers.
+      # Optional: set GEMINI_API_KEY to enable LLM-powered chat answers.
       # Without it, the CFO Chat Agent falls back to a template-based
       # summary of the agents' own explanations — no fabricated answers.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -43,7 +60,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set — see README}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,10 +71,15 @@ services:
     build: ./dashboard
     environment:
       NODE_API_URL: http://node-api:4000
+      DEMO_EMAIL: demo@finpilot.test
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-FinPilot-local-demo-2026}
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     depends_on:
-      - node-api
+      node-api:
+        condition: service_started
+      demo-setup:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:

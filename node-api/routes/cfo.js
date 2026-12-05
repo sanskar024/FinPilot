@@ -103,4 +103,32 @@ router.post("/ask", async (req, res) => {
   }
 });
 
+router.get("/scenario/baseline", async (req, res) => {
+  try {
+    const response = await axios.get(`${AGENT_SERVICE_URL}/scenario/baseline`, {
+      params: { org_id: req.user.organizationId },
+    });
+    res.json(response.data);
+  } catch (err) {
+    forwardError(res, err);
+  }
+});
+
+router.post("/scenario", async (req, res) => {
+  const {
+    opening_cash, monthly_net, monthly_hire_cost, payment_amount,
+    due_in_days, delay_days, cash_floor, horizon_days,
+  } = req.body ?? {};
+  try {
+    const response = await axios.post(`${AGENT_SERVICE_URL}/scenario`, {
+      org_id: req.user.organizationId,
+      opening_cash, monthly_net, monthly_hire_cost, payment_amount,
+      due_in_days, delay_days, cash_floor, horizon_days,
+    });
+    res.json(response.data);
+  } catch (err) {
+    forwardError(res, err);
+  }
+});
+
 module.exports = router;
