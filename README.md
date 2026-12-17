@@ -10,7 +10,7 @@ Built as a smaller, fully-understood version of a larger prior project — every
 
 - 📊 **Cash flow analysis** — inflows, outflows, burn rate, spend by category
 - 🛫 **Runway projection** — months of cash remaining, based on real transaction history (not a hardcoded balance)
-- 📈 **Forecasting** — a transparent linear-trend model for future weeks, with **backtesting** against real held-out data so accuracy is measured, not assumed
+- 📈 **Forecasting** — a transparent linear-trend model for future weeks, with **backtesting** against held-out periods of synthetic data so accuracy is measured, not assumed
 - 🚨 **Anomaly detection** — flags unusual spending and missing/delayed revenue using explainable statistics (z-scores), not a black-box model
 - 💬 **Natural-language chat** — ask questions like *"can we afford to hire someone next month?"* and get an answer grounded in the actual data, with the reasoning shown, not hidden
 
@@ -46,9 +46,9 @@ Streamlit  →  Node.js/Express  →  FastAPI + LangGraph (5 agents)  →  Postg
 ## Engineering practices this project demonstrates
 
 - ✅ **Tested** — 20 pytest unit tests + 11 Jest tests, all passing
-- ✅ **Evaluated** — an 18-question golden eval set scoring the orchestrator's routing and answer accuracy (18/18 passing)
+- ✅ **Evaluated** — an 18-question golden eval set scoring the orchestrator's routing, blocking and required answer fragments
 - ✅ **Guardrailed** — scope checking, prompt-injection input sanitization, and Pydantic output-schema validation, all wired in *before* the LLM is ever called
-- ✅ **Backtested forecasting** — predictions are checked against real held-out data, with mean absolute error reported
+- ✅ **Backtested forecasting** — predictions are checked against held-out periods of synthetic data, with mean absolute error reported
 - ✅ **No hardcoded financial data** — every number is computed live from the transaction history
 - ✅ **No secrets in the repo** — `.env.example` templates only; real credentials are git-ignored
 - ✅ **Containerized** — one `docker-compose up` runs the full stack
