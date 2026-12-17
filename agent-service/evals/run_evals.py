@@ -16,11 +16,21 @@ Run with: python -m evals.run_evals
 
 import json
 import os
+import re
+from decimal import Decimal
 
 from agents.cfo_chat_agent import run_cfo_chat_agent
 from db.session import SessionLocal
 
 GOLDEN_SET_PATH = os.path.join(os.path.dirname(__file__), "golden_set.json")
+
+
+def contains_expected(answer: str, expected: str) -> bool:
+    """Match decimal expectations as complete numbers, other text as substrings."""
+    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", expected):
+        numbers = re.findall(r"[+-]?\d+(?:,\d{3})*(?:\.\d+)?", answer)
+        return any(Decimal(n.replace(",", "")) == Decimal(expected) for n in numbers)
+    return expected.casefold() in answer.casefold()
 
 
 def evaluate_one(session, case: dict) -> dict:
@@ -32,8 +42,7 @@ def evaluate_one(session, case: dict) -> dict:
     if not case["expect_blocked"]:
         blocked_correct = bool(result["agents_used"]) or not case["expected_agents"]
 
-    answer_lower = result["answer"].lower()
-    content_correct = all(sub.lower() in answer_lower for sub in case["must_contain"])
+    content_correct = all(contains_expected(result["answer"], sub) for sub in case["must_contain"])
 
     passed = routing_correct and blocked_correct and content_correct
 
